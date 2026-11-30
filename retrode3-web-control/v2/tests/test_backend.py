@@ -188,6 +188,16 @@ class BackendTests(unittest.TestCase):
         with self.assertRaises(MODULE.ApiError):
             MODULE.validate_generic_selection(good, "probe")
 
+    def test_save_cannot_be_automatic_or_override_command_fields(self):
+        manager = MODULE.JobManager()
+        payload = {"system": "md", "command": "read_save", "filename": "test",
+                   "selection": {"version": 1, "mode": "auto", "schema_id": "test-v1"}}
+        with self.assertRaises(MODULE.ApiError):
+            manager.submit(payload, automatic=True)
+        for extra in ({"source": "game.md"}, {"output": "/tmp/test"}, {"mapper": 1}):
+            with self.assertRaises(MODULE.ApiError):
+                manager.submit(dict(payload, **extra))
+
     def test_generic_v3_selection_forwards_to_job_on_any_core(self):
         old_reader = MODULE.reader_capability
         old_options = MODULE.native_reader_options
@@ -325,7 +335,7 @@ if '--list-cores' in sys.argv:
       'event':'cores','discovery_abi':1,
       'cores':[{'id':id,'name':name,'version':'3.0','slot':id,
         'installed':True,'enabled':True,'status':'ready','usable':True,
-        'actions':['probe','read_rom']} for id,name in cores]}))
+        'actions':['probe','read_rom']+(['read_save'] if id=='md' else [])} for id,name in cores]}))
     sys.exit(0)
 assert sys.argv[1:] == ['--protocol', 'ndjson-v1', '--interactive']
 print(json.dumps({'protocol':'retrode3-ndjson','version':1,
@@ -351,7 +361,7 @@ for line in sys.stdin:
                       'selection_required':False,'candidates':[],
                       'read_layouts':[{'id':'safe','read_supported':True}]})
         print(json.dumps(event),flush=True)
-    elif cmd['command'] == 'read_rom':
+    elif cmd['command'] in ('read_rom','read_save'):
         assert set(cmd) == set(['command','core','request_id','output','selection'])
         assert cmd['selection'] == {'version':1,'mode':'auto',
                                     'schema_id':schema['schema_id']}
@@ -363,6 +373,10 @@ for line in sys.stdin:
         event.update({'event':'result','ok':True,'output':cmd['output'],
                       'bytes_written':8,'verification':{
                         'status':'not_found','verified':False}})
+        if cmd['command'] == 'read_save':
+            assert cmd['core'] == 'md'
+            event.update({'save_kind':'sram','crc32':'01234567','save_verification':{
+                'method':'repeat_read','matched':True,'passes':2}})
         print(json.dumps(event),flush=True)
     else:
         raise AssertionError('Unexpected CLI command')
@@ -375,6 +389,8 @@ for line in sys.stdin:
             registry = MODULE.capability_probe()
             by_id = dict((v["id"], v) for v in registry["systems"])
             self.assertEqual(sorted(by_id), ["md", "nes", "snes"])
+            self.assertIn("read_save", by_id["md"]["capabilities"]["commands"])
+            self.assertNotIn("read_save", by_id["nes"]["capabilities"]["commands"])
             for system in ("snes", "md", "nes"):
                 self.assertTrue(by_id[system]["available"])
                 self.assertEqual(by_id[system]["slot"], system)
@@ -382,9 +398,10 @@ for line in sys.stdin:
                 self.assertEqual(options["selection_schema"]["schema_id"],
                                  system + "-v3-test")
                 manager = MODULE.JobManager()
-                for command in ("probe", "read_rom"):
+                commands = ("probe", "read_rom", "read_save") if system == "md" else ("probe", "read_rom")
+                for command in commands:
                     payload = {"system": system, "command": command}
-                    if command == "read_rom":
+                    if command in ("read_rom", "read_save"):
                         payload.update({"filename": "test-" + system,
                             "selection": {"version": 1, "mode": "auto",
                                           "schema_id": system + "-v3-test"}})
@@ -396,9 +413,13 @@ for line in sys.stdin:
                            time.time() < deadline):
                         time.sleep(.02)
                     self.assertEqual(job.snapshot()["status"], "done", job.snapshot())
-                    if command == "read_rom":
+                    if command in ("read_rom", "read_save"):
                         with open(job.snapshot()["output"], "rb") as output:
                             self.assertEqual(output.read(), b"rom data")
+                    if command == "read_save":
+                        self.assertTrue(job.snapshot()["output"].startswith(os.path.join(MODULE.FILES_ROOT, "Saves", "MD") + os.sep))
+                        self.assertTrue(job.snapshot()["output"].endswith(".srm"))
+                        self.assertTrue(job.snapshot()["result"]["save_verification"]["matched"])
                     while manager.active is not None and time.time() < deadline:
                         time.sleep(.02)
                     self.assertIsNone(manager.active)

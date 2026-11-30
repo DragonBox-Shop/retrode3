@@ -31,6 +31,7 @@ SENSE_ROOT = os.environ.get("RETRODE3_SYSFS_ROOT", "/sys/class/retrode3")
 CLI_BIN = "/usr/bin/retrode3-cli"
 # Flash operations follow the same shared CLI path as regular ROM reads.
 FLASH_ACTIONS = ("probe_flash", "write_flash", "verify_flash", "flash_operation")
+READ_ACTIONS = ("read_rom", "read_save")
 CORECTL_BIN = "/usr/sbin/retrode3-corectl"
 CORES_ENABLED_DIR = "/etc/retrode3/cores-enabled"
 CORE_CONTROL_ENABLED = os.environ.get("RETRODE3_CORE_CONTROL_ENABLED", "0") == "1"
@@ -496,7 +497,7 @@ def reader_capability(core_id, registry=None):
             core["status"] == "ready" and core["usable"]):
         result["reason"] = "core_not_ready"
         return result
-    commands = [action for action in ("probe", "read_rom") + FLASH_ACTIONS
+    commands = [action for action in ("probe",) + READ_ACTIONS + FLASH_ACTIONS
                 if action in core["actions"]]
     if not commands:
         result["reason"] = "core_operation_unavailable"
@@ -520,8 +521,8 @@ def validate_generic_selection(selection, action):
     This is deliberately independent of a console name or particular field.
     A v3 core must reject unsupported combinations again at plan/read time.
     """
-    if action != "read_rom" or not isinstance(selection, dict):
-        raise ApiError(400, "invalid_selection", "Selection is valid only for ROM reads")
+    if action not in READ_ACTIONS or not isinstance(selection, dict):
+        raise ApiError(400, "invalid_selection", "Selection is valid only for cartridge reads")
     if (type(selection.get("version")) is not int or
             selection["version"] != 1 or
             not isinstance(selection.get("schema_id"), str) or
@@ -689,13 +690,23 @@ class Job(object):
                         self.status = "cancelled"
                         return
                     self.status = "running"
-                if self.action == "read_rom":
+                if self.action in READ_ACTIONS:
                     ensure_storage()
-                    system_folder = safe_path(self.reader["folder"], must_exist=False)
+                    relative = self.reader["folder"]
+                    extension = self.reader["extension"]
+                    if self.action == "read_save":
+                        # Separate from flash-source ROM paths, still visible over Samba
+                        # and the existing file browser. Never overwrite another save.
+                        saves = safe_path("Saves", must_exist=False)
+                        if not os.path.exists(saves):
+                            os.mkdir(saves)
+                        relative = "Saves/" + relative
+                        extension = "srm"
+                    system_folder = safe_path(relative, must_exist=False)
                     if not os.path.exists(system_folder):
                         os.mkdir(system_folder)
-                    filename = "%s-%s.%s" % (self.label, self.id[:8], self.reader["extension"])
-                    self.output = os.path.join(system_folder, filename)
+                    filename = "%s-%s.%s" % (self.label, self.id[:8], extension)
+                    self.output = safe_path(relative + "/" + filename, must_exist=False)
                 argv = [CLI_BIN, "--protocol", "ndjson-v1", "--interactive"]
                 process = subprocess.Popen(argv, stdin=subprocess.PIPE,
                                            stdout=subprocess.PIPE,
@@ -731,7 +742,7 @@ class Job(object):
                                 command["slot"] = self.reader_id
                             else:
                                 command["core"] = self.reader_id
-                            if self.action == "read_rom":
+                            if self.action in READ_ACTIONS:
                                 command["output"] = self.output
                                 command["selection"] = self.selection
                             elif self.action in ("write_flash", "verify_flash"):
@@ -796,9 +807,26 @@ class Job(object):
                                                    "Not all Verify passes completed")
                             self.result = event
                             self.status = "done"
-                        elif kind == "result" and self.action == "read_rom":
+                        elif kind == "result" and self.action in READ_ACTIONS:
                             if not event.get("ok") or event.get("output") != self.output:
                                 raise ApiError(502, "invalid_result", "Unexpected native output")
+                            if self.action == "read_save":
+                                size = event.get("bytes_written")
+                                crc = event.get("crc32")
+                                verification = event.get("save_verification")
+                                if (event.get("ok") is not True or
+                                        event.get("system") != self.reader_id or
+                                        event.get("save_kind") != "sram" or
+                                        type(size) is not int or not 1 <= size <= 1048576 or
+                                        not isinstance(crc, str) or not re.match(r"^[0-9A-F]{8}\Z", crc) or
+                                        not isinstance(verification, dict) or
+                                        verification.get("method") != "repeat_read" or
+                                        verification.get("matched") is not True or
+                                        type(verification.get("passes")) is not int or
+                                        verification["passes"] != 2 or
+                                        os.path.islink(self.output) or
+                                        not os.path.isfile(self.output) or os.path.getsize(self.output) != size):
+                                    raise ApiError(502, "invalid_result", "Save readback result inconsistent")
                             self.result = event
                             self.status = "done"
                         elif kind == "error":
@@ -833,8 +861,11 @@ class Job(object):
                     process.stdout.close()
                 with self.manager.lock:
                     try:
-                        if self.action == "read_rom" and self.status == "done":
-                            self.manager.remember_read(self)
+                        if self.status == "done":
+                            if self.action == "read_rom":
+                                self.manager.remember_read(self)
+                            elif self.action == "read_save":
+                                self.manager.remember_save(self)
                     finally:
                         if self.manager.active is self:
                             self.manager.active = None
@@ -848,6 +879,7 @@ class JobManager(object):
         self.bus_lock = threading.Lock()
         self.slot_presence = {}
         self.read_results = {}
+        self.save_results = {}
 
     def observe_slot(self, slot_id, presence):
         """Invalidate a result on every confirmed physical presence transition."""
@@ -856,6 +888,7 @@ class JobManager(object):
             if previous is None or previous[0] != presence:
                 self.slot_presence[slot_id] = (presence, uuid.uuid4().hex)
                 self.read_results.pop(slot_id, None)
+                self.save_results.pop(slot_id, None)
             return self.slot_presence[slot_id][1]
 
     def remember_read(self, job):
@@ -886,6 +919,22 @@ class JobManager(object):
                     ("status", "actual", "expected", "verified")},
             }
 
+    def remember_save(self, job):
+        slot = job.reader["slot"]
+        current = next((s for s in slot_snapshot()["slots"] if s["id"] == slot), None)
+        with self.lock:
+            generation = self.observe_slot(slot, current["status"] if current else "unknown")
+            if not current or current["status"] != "occupied" or generation != job.presence_generation:
+                return
+            result = job.result
+            self.save_results[slot] = {
+                "system": job.reader_id, "job_id": job.id,
+                "filename": os.path.relpath(job.output, FILES_ROOT),
+                "size_bytes": result["bytes_written"], "crc32": result["crc32"],
+                "save_kind": result["save_kind"],
+                "save_verification": result["save_verification"],
+            }
+
     def slot_job_state(self):
         with self.lock:
             job = self.active
@@ -900,17 +949,17 @@ class JobManager(object):
         reader_id = data.get("system")
         action = data.get("command")
         if (not isinstance(reader_id, str) or not CORE_ID.match(reader_id) or
-                action not in ("probe", "read_rom") + FLASH_ACTIONS):
+                action not in ("probe",) + READ_ACTIONS + FLASH_ACTIONS):
             raise ApiError(400, "unsupported", "Unknown reader or unsupported command")
-        if automatic and action in FLASH_ACTIONS:
-            raise ApiError(400, "unsupported", "Flash operations are never automatic")
+        if automatic and (action in FLASH_ACTIONS or action == "read_save"):
+            raise ApiError(400, "unsupported", "Flash and save operations are never automatic")
         selection = None
         source = None
         flash_options = None
-        if action == "read_rom":
+        if action in READ_ACTIONS:
             if set(data) != {"system", "command", "filename", "selection"}:
                 raise ApiError(400, "invalid_selection",
-                               "ROM reads require the generic v3 selection envelope")
+                               "Cartridge reads require the generic v3 selection envelope")
             selection = validate_generic_selection(data["selection"], action)
         elif action in ("probe", "probe_flash"):
             if set(data) != {"system", "command"}:
@@ -982,14 +1031,17 @@ class JobManager(object):
                              key=lambda j: j.created)
                 if old:
                     del self.jobs[old[0].id]
-            if action == "read_rom" or action in ("write_flash", "flash_operation"):
+            if action in READ_ACTIONS or action in ("write_flash", "flash_operation"):
                 slot_id = cap["slot"]
                 current = next((s for s in slot_snapshot()["slots"] if s["id"] == slot_id), None)
                 job.presence_generation = self.observe_slot(
                     slot_id, current["status"] if current else "unknown")
                 # A new dump or potentially destructive flash operation makes
                 # the previous completion marker no longer authoritative.
-                self.read_results.pop(slot_id, None)
+                if action != "read_save":
+                    self.read_results.pop(slot_id, None)
+                if action != "read_rom":
+                    self.save_results.pop(slot_id, None)
             self.jobs[job.id] = job
             self.active = job
         thread = threading.Thread(target=job.run)
@@ -1087,6 +1139,7 @@ class AutomaticDetection(object):
             self.fallback_slots = None
             with self.manager.lock:
                 self.manager.read_results.clear()
+                self.manager.save_results.clear()
                 self.manager.slot_presence.clear()
             for slot_id, record in list(self.records.items()):
                 if record["state"] == "detecting":
@@ -1371,6 +1424,7 @@ class AutomaticDetection(object):
                 self.manager.observe_slot(slot["id"], slot["status"])
                 with self.manager.lock:
                     slot["read_result"] = self.manager.read_results.get(slot["id"])
+                    slot["save_result"] = self.manager.save_results.get(slot["id"])
                 record = self.records.get(slot["id"])
                 if record is not None and record["presence"] == slot["status"]:
                     # Keep passive sense separately; a confirmed header is

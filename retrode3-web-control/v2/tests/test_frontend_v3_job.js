@@ -8,7 +8,7 @@ const source = fs.readFileSync(path.join(__dirname, "..", "web", "assets", "app.
 const start = source.indexOf("  function startJob(command) {");
 const end = source.indexOf("  function renderJob(job) {", start);
 assert(start > 0 && end > start, "job glue missing");
-let payload = null, notices = [], created = false;
+let payload = null, notices = [], created = false, saveSupported = true;
 const selected = {version: 1, schema_id: "future-v1", mode: "candidate",
                   candidate_id: "region-eu"};
 const elements = {filename: {value: "Custom filename"}, read: {disabled: false},
@@ -20,7 +20,8 @@ const ctx = {
   submitJob: (data) => {payload = data; created = true;},
   $: function (id) {return elements[id];},
   readerById: function (id) { return {id: id, slot: "md",
-    capabilities: {commands: ["probe", "read_rom"]}}; },
+    capabilities: {commands: ["probe", "read_rom", "read_save"]}}; },
+  selectedProbeData: () => ({save:{read_supported:saveSupported}}),
   genericSchema: function () {return {schema_id: "future-v1"};},
   genericWidget: {allowed: function () {return true;},
     selection: function () {return Object.assign({}, selected);}},
@@ -48,6 +49,13 @@ delete selected.candidate_id;
 selected.parameters = {bank_count: 2, safe: true};
 ctx.startJob("read_rom");
 assert.deepStrictEqual(JSON.parse(JSON.stringify(payload.selection)), selected);
+ctx.startJob("read_save");
+assert.strictEqual(payload.command,"read_save");
+assert.deepStrictEqual(JSON.parse(JSON.stringify(payload.selection)), selected);
+saveSupported = false;
+payload = null;
+ctx.startJob("read_save");
+assert.strictEqual(payload, null, "unsupported save must not reach HTTP");
 ctx.genericWidget.allowed = function () {return false;};
 payload = null;
 ctx.startJob("read_rom");

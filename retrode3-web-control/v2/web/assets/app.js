@@ -212,7 +212,8 @@
   }
   function renderGlobalStatus() {
     var job = busyJob(), busy = hardwareBusy(), status = $("global-job-status");
-    var label = job && job.command === "read_rom" ? t("read_busy") : t("hardware_busy");
+    var label = job && job.command === "read_save" ? t("progress_phase_read_save") :
+      job && job.command === "read_rom" ? t("read_busy") : t("hardware_busy");
     var reader = job && readerById(job.system);
     var progress = job && job.progress && job.progress.percent;
     if (reader) label = reader.name + " · " + label;
@@ -235,6 +236,18 @@
     $("read").disabled = !reader || commands.indexOf("read_rom") === -1 ||
       hardwareBusy() || readerOptionsLoading || !genericSchema() ||
       !genericWidget || !genericWidget.allowed();
+    var saveControls = $("save-controls");
+    if (saveControls) {
+      var supportsSave = commands.indexOf("read_save") !== -1;
+      saveControls.hidden = !supportsSave;
+      var saveProbe = supportsSave && selectedProbeData();
+      var save = saveProbe && saveProbe.save;
+      $("read-save").disabled = !supportsSave || !save || save.read_supported !== true ||
+        hardwareBusy() || readerOptionsLoading || !genericSchema() || !genericWidget || !genericWidget.allowed();
+      text($("save-hint"), save && save.read_supported === true ?
+        t("save_size") + ": " + humanSize(save.size_bytes) :
+        save && save.detected ? t("save_unsupported") : t("save_not_detected"));
+    }
     renderWriterState();
     renderGlobalStatus();
     syncJobPanel();
@@ -308,6 +321,7 @@
     }
     renderGenericOptions();
     renderReadResult();
+    renderSaveResult();
   }
   function renderReadResult() {
     var box = $("slot-read-result");
@@ -360,6 +374,33 @@
       row.appendChild(left); row.appendChild(right); box.appendChild(row);
     });
     box.retR3RenderKey = key;
+  }
+  function renderSaveResult() {
+    var box = $("slot-save-result");
+    if (!box) return;
+    var slot = slotData && slotData.slots.filter(function (s) { return s.id === selectedSlotId(); })[0];
+    var result = slot && slot.status === "occupied" && slot.save_result;
+    var running = busyJob();
+    box.hidden = !result || result.system !== selectedReader ||
+      Boolean(running && running.command === "read_save" && jobSlot(running) === selectedSlotId());
+    var fields = box.hidden ? [] : [
+      [t("filename"), result.filename], [t("detected_size"), humanSize(result.size_bytes)],
+      [t("read_crc32"), result.crc32], [t("read_verification"), t("save_repeat_matched")]
+    ];
+    var key = box.hidden ? "" : JSON.stringify([selectedReader, t("save_complete"), fields]);
+    if (box.retR3RenderKey === key) return;
+    box.innerHTML = "";
+    box.retR3RenderKey = key;
+    if (box.hidden) return;
+    var heading = document.createElement("strong");
+    heading.className = "read-result-ok";
+    text(heading, t("save_complete"));
+    box.appendChild(heading);
+    fields.forEach(function (pair) {
+      var row = document.createElement("div"), left = document.createElement("span"), right = document.createElement("strong");
+      row.className = "keyval"; text(left, pair[0]); text(right, pair[1]);
+      row.appendChild(left); row.appendChild(right); box.appendChild(row);
+    });
   }
   function voltageLabel(millivolts) {
     if (typeof millivolts !== "number" || !isFinite(millivolts) ||
@@ -747,6 +788,7 @@
     }).catch(function (error) {
       text($("connection"), t("offline"));
       $("probe").disabled = $("read").disabled = true;
+      if ($("read-save")) $("read-save").disabled = true;
       fail(error);
     });
   }
@@ -922,7 +964,12 @@
     if (!reader || (reader.capabilities.commands || []).indexOf(command) === -1)
       return notify(t("choose_reader"));
     var payload = {system: selectedReader, command: command};
-    if (command === "read_rom") {
+    if (command === "read_rom" || command === "read_save") {
+      if (command === "read_save") {
+        var probe = selectedProbeData();
+        if (!probe || !probe.save || probe.save.read_supported !== true)
+          return notify(t("save_unsupported"));
+      }
       payload.filename = $("filename").value;
       if (!genericSchema() || !genericWidget || !genericWidget.allowed())
         return notify(t("generic_invalid"));
@@ -946,6 +993,7 @@
     // Flash progress is phase-local: erase sectors, program bytes, verify bytes.
     var phases = {
       read_rom: "progress_phase_read_rom",
+      read_save: "progress_phase_read_save",
       erase: "progress_phase_erase",
       program: "progress_phase_program",
       verify: "progress_phase_verify"
@@ -984,6 +1032,9 @@
         progress.verify_passes > 1)
       detail += " · " + t("writer_verify_pass") + " " +
         progress.verify_pass + "/" + progress.verify_passes;
+    if (progress.phase === "read_save" && Number.isInteger(progress.read_pass) &&
+        progress.read_passes === 2)
+      detail += " · " + t("save_read_pass") + " " + progress.read_pass + "/2";
     // The CLI reports an elapsed-phase monotonic throughput figure,
     // independent of browser polling or network response timing.
     var rateAvailable = (progress.phase === "program" || progress.phase === "verify") &&
@@ -1051,6 +1102,8 @@
         notify(job.result && job.result.flash_verification &&
           job.result.flash_verification.verified ?
           t("writer_verified") : t("writer_finished_unverified"));
+      } else if (job.command === "read_save") {
+        notify(t("save_complete"));
       } else {
         var verify = job.result && job.result.verification;
         notify(t("read_finished") + (verify && verify.status ?
@@ -1086,6 +1139,11 @@
         payload.command === "flash_operation") {
       var slot = slotData && slotData.slots.filter(function (s) { return s.id === reader.slot; })[0];
       if (slot) slot.read_result = null;
+    }
+    if (payload.command === "read_save") {
+      var saveSlot = slotData && slotData.slots.filter(function (s) { return s.id === reader.slot; })[0];
+      if (saveSlot) saveSlot.save_result = null;
+      renderSaveResult();
     }
     renderJob(currentJob);
     renderReaderState();
@@ -1572,6 +1630,7 @@
     });
     $("probe").addEventListener("click", function () { startJob("probe"); });
     $("read").addEventListener("click", function () { startJob("read_rom"); });
+    if ($("read-save")) $("read-save").addEventListener("click", function () { startJob("read_save"); });
     $("writer-system").addEventListener("change", function () {
       writerIdentified = null;
       writerSourcePath = "";

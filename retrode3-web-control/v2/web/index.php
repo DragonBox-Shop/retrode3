@@ -41,6 +41,7 @@ header("Content-Security-Policy: default-src 'self'; img-src 'self'; style-src '
 <button id="probe" class="btn secondary" data-i18n="detect">Detect cartridge</button>
 <div id="game-info" class="game-info"><p class="muted" data-i18n="not_detected">No cartridge examined yet.</p></div>
 <div id="slot-read-result" class="game-info slot-read-result" hidden></div>
+<div id="slot-save-result" class="game-info slot-read-result" hidden></div>
 <div id="reader-progress-anchor"><div id="job-panel" class="job-panel" hidden><div class="progress-line"><strong id="job-label"></strong><div class="progress-numbers"><strong id="job-speed" class="job-speed" hidden></strong><span id="job-percent"></span></div></div><div class="progress"><div id="job-fill"></div></div><p id="job-detail" class="muted small"></p><p id="job-result-details" class="muted small" aria-live="polite"></p><button id="cancel" class="btn danger" data-i18n="cancel">Cancel</button></div></div>
 </div>
 <div class="panel"><h2 data-i18n="read_options">Read options</h2>
@@ -66,6 +67,7 @@ header("Content-Security-Policy: default-src 'self'; img-src 'self'; style-src '
   </div>
 </div>
 <button id="read" class="btn primary" data-i18n="start_read">Read ROM</button>
+<div id="save-controls" hidden><button id="read-save" type="button" class="btn secondary" data-i18n="start_read_save" disabled>Read Save</button><p id="save-hint" class="muted small" role="status"></p></div>
 <p id="read-busy-hint" class="muted small" role="status" hidden></p>
 </div></div>
 </section>
