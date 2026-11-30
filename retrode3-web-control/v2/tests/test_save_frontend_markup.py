@@ -32,6 +32,17 @@ class SaveFrontendMarkupTest(unittest.TestCase):
                 for key in ("save-controls", "slot-save-result"):
                     self.assertIn("hidden", markup.ids[key][0][1])
 
+    def test_restore_controls_in_packaged_html(self):
+        web = Path(__file__).resolve().parents[1] / "web"
+        markup = Markup()
+        markup.feed((web / "index.html").read_text(encoding="utf-8"))
+        for key in ("save-restore-controls", "save-restore-file", "write-save",
+                    "save-restore-status"):
+            self.assertEqual(len(markup.ids.get(key, [])), 1, key)
+        self.assertIn("hidden", markup.ids["save-restore-controls"][0][1])
+        self.assertIn("disabled", markup.ids["write-save"][0][1])
+        self.assertEqual(markup.ids["save-restore-file"][0][1]["type"], "file")
+
 
 if __name__ == "__main__":
     unittest.main()

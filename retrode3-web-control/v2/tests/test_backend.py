@@ -220,6 +220,31 @@ class BackendTests(unittest.TestCase):
             with self.assertRaises(MODULE.ApiError):
                 manager.submit(dict(payload, **extra))
 
+    def test_restore_requires_confirmation_detected_geometry_and_save_folder(self):
+        manager = MODULE.JobManager()
+        payload = {"system": "md", "command": "write_save", "filename": "test",
+                   "source": "Saves/MD/game.srm", "confirmed": True,
+                   "selection": {"version": 1, "mode": "auto", "schema_id": "test-v1"}}
+        with self.assertRaises(MODULE.ApiError):
+            manager.submit(payload, automatic=True)
+        for invalid in (dict(payload, confirmed=False),
+                        dict(payload, selection={"version": 1, "mode": "override",
+                            "schema_id": "test-v1", "parameters": {"size": 1}}),
+                        dict(payload, output="/tmp/backup.srm")):
+            with self.assertRaises(MODULE.ApiError):
+                manager.submit(invalid)
+        old = MODULE.reader_capability
+        try:
+            MODULE.reader_capability = lambda core_id: {
+                "available": True, "folder": "MD", "slot": "md",
+                "capabilities": {"commands": ["write_save"]}}
+            for source in ("MD/game.md", "Saves/NES/game.srm", "Saves/MD/../game.srm",
+                           "Saves/MD/game.md", "/dev/slot-md"):
+                with self.assertRaises(MODULE.ApiError):
+                    manager.submit(dict(payload, source=source))
+        finally:
+            MODULE.reader_capability = old
+
     def test_generic_v3_selection_forwards_to_job_on_any_core(self):
         old_reader = MODULE.reader_capability
         old_options = MODULE.native_reader_options
@@ -357,7 +382,7 @@ if '--list-cores' in sys.argv:
       'event':'cores','discovery_abi':1,
       'cores':[{'id':id,'name':name,'version':'3.0','slot':id,
         'installed':True,'enabled':True,'status':'ready','usable':True,
-        'actions':['probe','read_rom']+(['read_save'] if id=='md' else [])} for id,name in cores]}))
+        'actions':['probe','read_rom']+(['read_save','write_save'] if id=='md' else [])} for id,name in cores]}))
     sys.exit(0)
 assert sys.argv[1:] == ['--protocol', 'ndjson-v1', '--interactive']
 print(json.dumps({'protocol':'retrode3-ndjson','version':1,
@@ -383,8 +408,14 @@ for line in sys.stdin:
                       'selection_required':False,'candidates':[],
                       'read_layouts':[{'id':'safe','read_supported':True}]})
         print(json.dumps(event),flush=True)
-    elif cmd['command'] in ('read_rom','read_save'):
-        assert set(cmd) == set(['command','core','request_id','output','selection'])
+    elif cmd['command'] in ('read_rom','read_save','write_save'):
+        restoring = cmd['command'] == 'write_save'
+        assert set(cmd) == set(['command','core','request_id','output','selection'] +
+                               (['source'] if restoring else []))
+        if restoring:
+            assert cmd['core'] == 'md'
+            with open(cmd['source'],'rb') as source:
+                assert source.read() == b'new save'
         assert cmd['selection'] == {'version':1,'mode':'auto',
                                     'schema_id':schema['schema_id']}
         with open(cmd['output'],'wb') as output:
@@ -395,11 +426,13 @@ for line in sys.stdin:
         event.update({'event':'result','ok':True,'output':cmd['output'],
                       'bytes_written':8,'verification':{
                         'status':'not_found','verified':False}})
-        if cmd['command'] == 'read_save':
+        if cmd['command'] in ('read_save','write_save'):
             assert cmd['core'] == 'md'
             event.update({'save_kind':'fram' if 'test-fram' in cmd['output'] else 'sram',
                           'crc32':'01234567','save_verification':{
-                'method':'repeat_read','matched':True,'passes':2}})
+                'method':'source_compare' if restoring else 'repeat_read','matched':True,'passes':2}})
+            if restoring:
+                event['source'] = cmd['source']
         print(json.dumps(event),flush=True)
     else:
         raise AssertionError('Unexpected CLI command')
@@ -414,6 +447,8 @@ for line in sys.stdin:
             self.assertEqual(sorted(by_id), ["md", "nes", "snes"])
             self.assertIn("read_save", by_id["md"]["capabilities"]["commands"])
             self.assertNotIn("read_save", by_id["nes"]["capabilities"]["commands"])
+            self.assertIn("write_save", by_id["md"]["capabilities"]["commands"])
+            self.assertNotIn("write_save", by_id["nes"]["capabilities"]["commands"])
             for system in ("snes", "md", "nes"):
                 self.assertTrue(by_id[system]["available"])
                 self.assertEqual(by_id[system]["slot"], system)
@@ -421,7 +456,7 @@ for line in sys.stdin:
                 self.assertEqual(options["selection_schema"]["schema_id"],
                                  system + "-v3-test")
                 manager = MODULE.JobManager()
-                commands = ("probe", "read_rom", "read_save", "read_fram_fixture") if system == "md" else ("probe", "read_rom")
+                commands = ("probe", "read_rom", "read_save", "read_fram_fixture", "write_save") if system == "md" else ("probe", "read_rom")
                 for command in commands:
                     fram_fixture = command == "read_fram_fixture"
                     if fram_fixture:
@@ -429,6 +464,14 @@ for line in sys.stdin:
                     payload = {"system": system, "command": command}
                     if command in ("read_rom", "read_save"):
                         payload.update({"filename": "test-fram" if fram_fixture else "test-" + system,
+                            "selection": {"version": 1, "mode": "auto",
+                                          "schema_id": system + "-v3-test"}})
+                    if command == "write_save":
+                        relative = "Saves/MD/new.srm"
+                        with open(MODULE.safe_path(relative, must_exist=False), "wb") as handle:
+                            handle.write(b"new save")
+                        payload.update({"source": relative, "confirmed": True,
+                            "filename": "test-md",
                             "selection": {"version": 1, "mode": "auto",
                                           "schema_id": system + "-v3-test"}})
                     info = manager.submit(payload)
@@ -447,6 +490,14 @@ for line in sys.stdin:
                         self.assertTrue(job.snapshot()["output"].endswith(".srm"))
                         self.assertTrue(job.snapshot()["result"]["save_verification"]["matched"])
                         self.assertEqual(job.snapshot()["result"]["save_kind"], "fram" if fram_fixture else "sram")
+                    if command == "write_save":
+                        result = job.snapshot()["result"]
+                        self.assertEqual(result["save_verification"]["method"], "source_compare")
+                        self.assertTrue(result["output"].endswith("-before-restore.srm"))
+                        with open(result["output"], "rb") as handle:
+                            self.assertEqual(handle.read(), b"rom data")
+                        with open(result["source"], "rb") as handle:
+                            self.assertEqual(handle.read(), b"new save")
                     while manager.active is not None and time.time() < deadline:
                         time.sleep(.02)
                     self.assertIsNone(manager.active)

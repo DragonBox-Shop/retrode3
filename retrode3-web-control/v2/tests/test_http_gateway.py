@@ -86,11 +86,23 @@ class GatewayTests(unittest.TestCase):
     def test_upload_and_no_overwrite(self):
         h = self.session()
         url = "/api/files/upload?folder=MD&filename=game.md"
-        for value, name in ((b"a", "game.md"), (b"b", "game-1.md")):
+        for value, name in ((b"a", "game.md"), (b"b", "game-2.md")):
             status, _, body = self.request("POST", url, value * 512, h)
             self.assertEqual(status, 200, body)
             self.assertEqual(json.loads(body)["path"], "MD/" + name)
             self.assertEqual((Path(service.FILES_ROOT) / "MD" / name).read_bytes(), value * 512)
+
+    def test_save_upload_and_no_overwrite(self):
+        h = self.session()
+        url = "/api/files/upload?folder=Saves%2FMD&filename=game.srm"
+        for value, name in ((b"abc", "game.srm"), (b"def", "game-2.srm")):
+            status, _, body = self.request("POST", url, value, h)
+            self.assertEqual(status, 200, body)
+            self.assertEqual(json.loads(body)["path"], "Saves/MD/" + name)
+            self.assertEqual((Path(service.FILES_ROOT) / "Saves" / "MD" / name).read_bytes(), value)
+        for folder, name in (("Saves/../MD", "game.srm"), ("Saves/MD", "game.md")):
+            with self.assertRaises(service.ApiError):
+                gateway.store_rom(service.FILES_ROOT, folder, name, 3, io.BytesIO(b"abc"))
 
     def test_invalid_paths_and_short_stream(self):
         root = service.FILES_ROOT
