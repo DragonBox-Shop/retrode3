@@ -112,25 +112,40 @@ def allowed_host(value):
 
 def store_rom(root, folder, filename, length, stream):
     """Stream to a hidden file; atomically publish without replacing ROMs."""
-    if not FOLDER.fullmatch(folder):
-        raise error(400, "folder", "Invalid ROM destination folder")
+    saving = folder.startswith("Saves/") and bool(FOLDER.fullmatch(folder[6:]))
+    if not saving and not FOLDER.fullmatch(folder):
+        raise error(400, "folder", "Invalid destination folder")
     if not FILENAME.fullmatch(filename) or filename.startswith("."):
         raise error(400, "filename", "Invalid ROM filename")
     stem, ext = os.path.splitext(filename)
     if not stem.strip() or len(stem) > 120:
         raise error(400, "filename", "Invalid ROM filename")
-    if length < 512 or length > MAX_ROM or length % 2:
+    if saving:
+        if ext.lower() not in (".srm", ".sram") or not 1 <= length <= 1048576:
+            raise error(400, "size", "SRAM upload must be .srm or .sram and at most 1 MiB")
+    elif length < 512 or length > MAX_ROM or length % 2:
         raise error(400, "size", "ROM must be even-sized and at most 4 MiB")
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     rootfd = os.open(root, flags)
     dirfd = None
+    savefd = None
     temp = None
     try:
+        parent = rootfd
+        leaf = folder
+        if saving:
+            try:
+                os.mkdir("Saves", mode=0o755, dir_fd=rootfd)
+            except FileExistsError:
+                pass
+            savefd = os.open("Saves", flags, dir_fd=rootfd)
+            parent = savefd
+            leaf = folder[6:]
         try:
-            os.mkdir(folder, mode=0o755, dir_fd=rootfd)
+            os.mkdir(leaf, mode=0o755, dir_fd=parent)
         except FileExistsError:
             pass
-        dirfd = os.open(folder, flags, dir_fd=rootfd)
+        dirfd = os.open(leaf, flags, dir_fd=parent)
         tempname = ".upload-" + secrets.token_hex(16)
         fd = os.open(tempname, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                      0o600, dir_fd=dirfd)
@@ -147,7 +162,7 @@ def store_rom(root, folder, filename, length, stream):
             os.fchmod(handle.fileno(), 0o644)
             os.fsync(handle.fileno())
         for i in range(1000):
-            name = stem + ("-" + str(i) if i else "") + ext
+            name = stem + ("-" + str(i + 1) if i else "") + ext
             try:
                 os.link(temp, name, src_dir_fd=dirfd, dst_dir_fd=dirfd, follow_symlinks=False)
                 return {"ok": True, "path": folder + "/" + name, "size": length}
@@ -161,6 +176,8 @@ def store_rom(root, folder, filename, length, stream):
                     os.unlink(temp, dir_fd=dirfd)
             finally:
                 os.close(dirfd)
+        if savefd is not None:
+            os.close(savefd)
         os.close(rootfd)
 
 

@@ -17,6 +17,7 @@
   var writerIdentified = null;
   var writerSourcePath = "";
   var writerUploading = false;
+  var saveUploading = false;
   var writerUploadSerial = 0;
   var direct = Boolean(document.querySelector('meta[name="retrode3-transport"]'));
   var csrfMeta = document.querySelector('meta[name="csrf-token"]');
@@ -244,6 +245,15 @@
       var save = saveProbe && saveProbe.save;
       $("read-save").disabled = !supportsSave || !save || save.read_supported !== true ||
         hardwareBusy() || readerOptionsLoading || !genericSchema() || !genericWidget || !genericWidget.allowed();
+      if ($("save-restore-controls")) {
+        var restoreSupported = direct && commands.indexOf("write_save") !== -1;
+        $("save-restore-controls").hidden = !restoreSupported;
+        var restoreFile = $("save-restore-file");
+        var chosen = restoreFile.files && restoreFile.files[0];
+        restoreFile.disabled = !restoreSupported || !save || save.write_supported !== true || hardwareBusy() || saveUploading;
+        $("write-save").disabled = restoreFile.disabled || !chosen || chosen.size !== save.size_bytes ||
+          readerOptionsLoading || !genericSchema() || !genericWidget || !genericWidget.allowed();
+      }
       text($("save-hint"), save && save.read_supported === true ?
         t("save_size") + ": " + humanSize(save.size_bytes) :
         save && save.detected ? t("save_unsupported") : t("save_not_detected"));
@@ -958,6 +968,51 @@
     } else return;
     submitJob(payload, reader);
   }
+  function startSaveRestore() {
+    var reader = readerById(selectedReader), probe = selectedProbeData();
+    var file = $("save-restore-file").files[0];
+    if (hardwareBusy() || saveUploading || !direct || !reader || !probe ||
+        !probe.save || probe.save.write_supported !== true ||
+        !file || file.size !== probe.save.size_bytes ||
+        !genericSchema() || !genericWidget || !genericWidget.allowed()) return;
+    if (!/\.(srm|sram)$/i.test(file.name)) return notify(t("save_restore_file"));
+    var selection = genericWidget.selection();
+    if (selection.mode === "override") return notify(t("generic_invalid"));
+    saveUploading = true;
+    renderReaderState();
+    text($("save-restore-status"), t("writer_uploading"));
+    var url = "/api/files/upload?folder=" + encodeURIComponent("Saves/" + reader.folder) +
+      "&filename=" + encodeURIComponent(file.name);
+    fetch(url, {method: "POST", credentials: "same-origin", cache: "no-store",
+      headers: {"Content-Type": "application/octet-stream", "X-CSRF-Token": csrf}, body: file})
+      .then(function (reply) {
+        return reply.json().then(function (result) {
+          if (!reply.ok || !result.ok || !result.path)
+            throw new Error(result.message || result.error || t("writer_upload_failed"));
+          return result;
+        });
+      }).then(function (result) {
+        var current = selectedProbeData();
+        saveUploading = false;
+        text($("save-restore-status"), t("writer_uploaded") + ": " + result.path);
+        renderReaderState();
+        if (hardwareBusy() || selectedReader !== reader.id || !current ||
+            !current.save || current.save.write_supported !== true ||
+            current.save.size_bytes !== file.size || current.title !== probe.title ||
+            current.checksum !== probe.checksum || !genericWidget || !genericWidget.allowed() ||
+            JSON.stringify(genericWidget.selection()) !== JSON.stringify(selection))
+          throw new Error(t("save_restore_changed"));
+        if (!confirm(t("save_restore_confirm") + "\n" + (current.title || reader.name) +
+            "\n" + file.name)) return;
+        submitJob({system: reader.id, command: "write_save", filename: $("filename").value,
+          selection: selection, source: result.path, confirmed: true}, reader);
+      }).catch(function (err) {
+        saveUploading = false;
+        text($("save-restore-status"), err.message || t("writer_upload_failed"));
+        renderReaderState();
+        fail(err);
+      });
+  }
   function startJob(command) {
     var reader = readerById(selectedReader);
     if (hardwareBusy()) return;
@@ -994,6 +1049,7 @@
     var phases = {
       read_rom: "progress_phase_read_rom",
       read_save: "progress_phase_read_save",
+      write_save: "progress_phase_write_save",
       erase: "progress_phase_erase",
       program: "progress_phase_program",
       verify: "progress_phase_verify"
@@ -1102,6 +1158,11 @@
         notify(job.result && job.result.flash_verification &&
           job.result.flash_verification.verified ?
           t("writer_verified") : t("writer_finished_unverified"));
+      } else if (job.command === "write_save") {
+        var backup = job.result && job.result.output || "";
+        var message = t("save_restore_complete") + " · " + t("save_restore_backup") + ": " + backup;
+        if ($("save-restore-status")) text($("save-restore-status"), message);
+        notify(message);
       } else if (job.command === "read_save") {
         notify(t("save_complete"));
       } else {
@@ -1140,7 +1201,7 @@
       var slot = slotData && slotData.slots.filter(function (s) { return s.id === reader.slot; })[0];
       if (slot) slot.read_result = null;
     }
-    if (payload.command === "read_save") {
+    if (payload.command === "read_save" || payload.command === "write_save") {
       var saveSlot = slotData && slotData.slots.filter(function (s) { return s.id === reader.slot; })[0];
       if (saveSlot) saveSlot.save_result = null;
       renderSaveResult();
@@ -1631,6 +1692,8 @@
     $("probe").addEventListener("click", function () { startJob("probe"); });
     $("read").addEventListener("click", function () { startJob("read_rom"); });
     if ($("read-save")) $("read-save").addEventListener("click", function () { startJob("read_save"); });
+    if ($("save-restore-file")) $("save-restore-file").addEventListener("change", renderReaderState);
+    if ($("write-save")) $("write-save").addEventListener("click", startSaveRestore);
     $("writer-system").addEventListener("change", function () {
       writerIdentified = null;
       writerSourcePath = "";

@@ -302,5 +302,12 @@
   "ssh_password_enabled_notice": "SSH-Passwortanmeldung aktiviert.",
   "ssh_password_disabled_notice": "SSH-Passwortanmeldung deaktiviert. Entwicklerpasswort bleibt gültig.",
   "ssh_password_no_access": "Die SSH-Passwortanmeldung ist deaktiviert und es sind keine verwalteten Public Keys hinterlegt. Eine SSH-Anmeldung ist möglicherweise nicht möglich.",
-  "ssh_password_confirm_no_key": "Es sind keine verwalteten Public Keys hinterlegt. Nach Abschalten der Passwortanmeldung ist eine SSH-Anmeldung möglicherweise nicht mehr möglich. Du kannst sie hier jederzeit mit dem Entwicklerpasswort wieder aktivieren. Fortfahren?"
+  "ssh_password_confirm_no_key": "Es sind keine verwalteten Public Keys hinterlegt. Nach Abschalten der Passwortanmeldung ist eine SSH-Anmeldung möglicherweise nicht mehr möglich. Du kannst sie hier jederzeit mit dem Entwicklerpasswort wieder aktivieren. Fortfahren?",
+  "save_restore_file": "SRAM-Datei auswählen (.srm, .sram)",
+  "start_write_save": "Spielstand schreiben",
+  "progress_phase_write_save": "SRAM schreiben",
+  "save_restore_changed": "Modul oder Auswahl geändert. Bitte Ziel erneut wählen.",
+  "save_restore_confirm": "Spielstand auf dem Modul ersetzen? Der bisherige Spielstand wird vorher gesichert.",
+  "save_restore_complete": "Spielstand wiederhergestellt und verifiziert",
+  "save_restore_backup": "Original-Sicherung"
 }
