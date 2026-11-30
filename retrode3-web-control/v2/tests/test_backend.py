@@ -74,6 +74,28 @@ class BackendTests(unittest.TestCase):
             MODULE.call_wlan = old_helper
             MODULE.wireless_interfaces = old_which
 
+    def test_dump_filename_numbering_and_pairing(self):
+        for relative in ("MD", "Saves", "Saves/MD"):
+            os.mkdir(MODULE.safe_path(relative, must_exist=False))
+        def create(relative, filename):
+            path = MODULE.safe_path(relative + "/" + filename, must_exist=False)
+            with open(path, "wb") as handle:
+                handle.write(b"existing")
+            return path
+        self.assertEqual(os.path.basename(MODULE.next_dump_path("MD", "Game", "md")),
+                         "Game.md")
+        first = create("MD", "Game.md")
+        create("MD", "Game-2.md")
+        self.assertEqual(os.path.basename(MODULE.next_dump_path("MD", "Game", "md")),
+                         "Game-3.md")
+        self.assertEqual(os.path.basename(MODULE.next_dump_path(
+            "Saves/MD", "Game", "srm", "Game-3")), "Game-3.srm")
+        create("Saves/MD", "Game-3.srm")
+        self.assertEqual(os.path.basename(MODULE.next_dump_path(
+            "Saves/MD", "Game", "srm", "Game-3")), "Game.srm")
+        with open(first, "rb") as handle:
+            self.assertEqual(handle.read(), b"existing")
+
     def test_sandbox(self):
         self.assertEqual(MODULE.safe_path(""), MODULE.FILES_ROOT)
         for path in ("../etc", "SNES/../../etc", "/etc", "SNES//file", "SNES/.hidden", "a\\b"):

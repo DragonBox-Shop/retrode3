@@ -138,6 +138,20 @@ def sanitized_filename(value):
     return (value or "SNES-Dump")[:64]
 
 
+def next_dump_path(relative, label, extension, preferred=None):
+    """Choose a human-readable, non-overwriting name; CLI publishes atomically."""
+    if preferred:
+        path = safe_path(relative + "/" + preferred + "." + extension, must_exist=False)
+        if not os.path.lexists(path):
+            return path
+    for number in range(1, 100000):
+        stem = label if number == 1 else "%s-%d" % (label, number)
+        path = safe_path(relative + "/" + stem + "." + extension, must_exist=False)
+        if not os.path.lexists(path):
+            return path
+    raise ApiError(409, "filename_exhausted", "No free dump filename")
+
+
 def wifi_args():
     if not os.path.isfile(WLAN_BIN):
         raise ApiError(503, "wifi_unavailable", "WLAN helper unavailable")
@@ -646,6 +660,7 @@ class Job(object):
         self.action = action
         self.label = label
         self.output = None
+        self.preferred_stem = None
         self.presence_generation = None
         self.status = "queued"
         self.events = []
@@ -705,8 +720,8 @@ class Job(object):
                     system_folder = safe_path(relative, must_exist=False)
                     if not os.path.exists(system_folder):
                         os.mkdir(system_folder)
-                    filename = "%s-%s.%s" % (self.label, self.id[:8], extension)
-                    self.output = safe_path(relative + "/" + filename, must_exist=False)
+                    self.output = next_dump_path(relative, self.label, extension,
+                                                 self.preferred_stem)
                 argv = [CLI_BIN, "--protocol", "ndjson-v1", "--interactive"]
                 process = subprocess.Popen(argv, stdin=subprocess.PIPE,
                                            stdout=subprocess.PIPE,
@@ -908,7 +923,7 @@ class JobManager(object):
             if not isinstance(verification, dict):
                 verification = {}
             self.read_results[slot] = {
-                "system": job.reader_id, "job_id": job.id,
+                "system": job.reader_id, "job_id": job.id, "label": job.label,
                 "title": identity.get("title") or result.get("title"),
                 "filename": os.path.basename(job.output or ""),
                 "size_bytes": result.get("size_bytes", result.get("bytes_written",
@@ -928,7 +943,7 @@ class JobManager(object):
                 return
             result = job.result
             self.save_results[slot] = {
-                "system": job.reader_id, "job_id": job.id,
+                "system": job.reader_id, "job_id": job.id, "label": job.label,
                 "filename": os.path.relpath(job.output, FILES_ROOT),
                 "size_bytes": result["bytes_written"], "crc32": result["crc32"],
                 "save_kind": result["save_kind"],
@@ -1036,6 +1051,15 @@ class JobManager(object):
                 current = next((s for s in slot_snapshot()["slots"] if s["id"] == slot_id), None)
                 job.presence_generation = self.observe_slot(
                     slot_id, current["status"] if current else "unknown")
+                # Match the most recent counterpart from this same continuous
+                # cartridge presence, including its collision suffix.
+                if action in READ_ACTIONS:
+                    counterpart = (self.read_results if action == "read_save"
+                                   else self.save_results).get(slot_id)
+                    if (counterpart and counterpart.get("system") == reader_id and
+                            counterpart.get("label") == job.label):
+                        job.preferred_stem = os.path.splitext(
+                            os.path.basename(counterpart["filename"]))[0]
                 # A new dump or potentially destructive flash operation makes
                 # the previous completion marker no longer authoritative.
                 if action != "read_save":
