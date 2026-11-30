@@ -497,7 +497,10 @@ for line in sys.stdin:
             def snapshot(self):
                 return {"status": self.status, "result": {
                     "event": "probe_result", "system": "sms-adapter",
-                    "title": "SONIC", "mapping": "linear", "size_bytes": 262144}}
+                    "title": "SONIC", "mapping": "linear", "size_bytes": 262144,
+                    "save": {"detected": True, "kind": "sram_odd8",
+                             "read_supported": True, "write_supported": False,
+                             "size_bytes": 8192}}}
             def cancel(self):
                 self.status = "cancelled"
         class FakeManager(DetectionTestManager):
@@ -528,6 +531,10 @@ for line in sys.stdin:
             watcher.tick(now=1.5)
             self.assertEqual(
                 watcher.snapshot()["slots"][0]["detection"]["result"]["title"], "SONIC")
+            self.assertEqual(watcher.snapshot()["slots"][0]["detection"]["result"]["save"],
+                             {"detected": True, "kind": "sram_odd8",
+                              "read_supported": True, "write_supported": False,
+                              "size_bytes": 8192})
             slot["status"] = "empty"
             watcher._event_changed(
                 b"change@/devices/virtual/slot-md\x00SLOT=slot-md\x00SENSE=empty\x00")
@@ -743,7 +750,11 @@ for line in sys.stdin:
                     "voltage_status": "manual_required",
                     "probe_result": {"event": "probe_result", "slot": "snes",
                                      "system": "sfc-adapter", "title": "TEST CART",
-                                     "read_voltage_mv": 5000}}}
+                                     "read_voltage_mv": 5000,
+                                     "save": {"detected": True, "kind": "sram",
+                                              "read_supported": True,
+                                              "write_supported": False,
+                                              "size_bytes": 32768}}}}
         class FakeManager(DetectionTestManager):
             def __init__(self):
                 super().__init__()
@@ -779,6 +790,10 @@ for line in sys.stdin:
             self.assertEqual(result["result"]["title"], "TEST CART")
             self.assertEqual(result["result"]["voltage_status"], "manual_required")
             self.assertEqual(result["result"]["read_voltage_mv"], 5000)
+            self.assertEqual(result["result"]["save"],
+                             {"detected": True, "kind": "sram",
+                              "read_supported": True, "write_supported": False,
+                              "size_bytes": 32768})
         finally:
             MODULE.slot_snapshot = old_snapshot
             MODULE.capability_probe = old_capabilities
