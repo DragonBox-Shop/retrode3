@@ -1320,7 +1320,7 @@ class AutomaticDetection(object):
                                                             ("title", "mapping", "size_bytes", "checksum",
                                                              "slot", "selection_schema_id", "ambiguity",
                                                              "identification_status", "selection_required",
-                                                             "candidate_lookup", "candidates", "read_layouts")
+                                                             "candidate_lookup", "candidates", "read_layouts", "save")
                                                             if key in probe)
                                     record["result"]["voltage_status"] = result.get("voltage_status")
                                     # Read voltage is supplied by the selected core's
@@ -1352,7 +1352,7 @@ class AutomaticDetection(object):
                                                     ("title", "mapping", "size_bytes", "checksum",
                                                      "slot", "selection_schema_id", "ambiguity",
                                                      "identification_status", "selection_required",
-                                                     "candidate_lookup", "candidates", "read_layouts")
+                                                     "candidate_lookup", "candidates", "read_layouts", "save")
                                                     if key in result)
                             record["state"] = "detected"
                             record["error"] = None
