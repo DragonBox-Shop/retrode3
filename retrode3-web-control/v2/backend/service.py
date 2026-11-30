@@ -816,7 +816,7 @@ class Job(object):
                                 verification = event.get("save_verification")
                                 if (event.get("ok") is not True or
                                         event.get("system") != self.reader_id or
-                                        event.get("save_kind") != "sram" or
+                                        event.get("save_kind") not in ("sram", "fram") or
                                         type(size) is not int or not 1 <= size <= 1048576 or
                                         not isinstance(crc, str) or not re.match(r"^[0-9A-F]{8}\Z", crc) or
                                         not isinstance(verification, dict) or

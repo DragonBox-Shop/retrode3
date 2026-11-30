@@ -375,7 +375,8 @@ for line in sys.stdin:
                         'status':'not_found','verified':False}})
         if cmd['command'] == 'read_save':
             assert cmd['core'] == 'md'
-            event.update({'save_kind':'sram','crc32':'01234567','save_verification':{
+            event.update({'save_kind':'fram' if 'test-fram' in cmd['output'] else 'sram',
+                          'crc32':'01234567','save_verification':{
                 'method':'repeat_read','matched':True,'passes':2}})
         print(json.dumps(event),flush=True)
     else:
@@ -398,11 +399,14 @@ for line in sys.stdin:
                 self.assertEqual(options["selection_schema"]["schema_id"],
                                  system + "-v3-test")
                 manager = MODULE.JobManager()
-                commands = ("probe", "read_rom", "read_save") if system == "md" else ("probe", "read_rom")
+                commands = ("probe", "read_rom", "read_save", "read_fram_fixture") if system == "md" else ("probe", "read_rom")
                 for command in commands:
+                    fram_fixture = command == "read_fram_fixture"
+                    if fram_fixture:
+                        command = "read_save"
                     payload = {"system": system, "command": command}
                     if command in ("read_rom", "read_save"):
-                        payload.update({"filename": "test-" + system,
+                        payload.update({"filename": "test-fram" if fram_fixture else "test-" + system,
                             "selection": {"version": 1, "mode": "auto",
                                           "schema_id": system + "-v3-test"}})
                     info = manager.submit(payload)
@@ -420,6 +424,7 @@ for line in sys.stdin:
                         self.assertTrue(job.snapshot()["output"].startswith(os.path.join(MODULE.FILES_ROOT, "Saves", "MD") + os.sep))
                         self.assertTrue(job.snapshot()["output"].endswith(".srm"))
                         self.assertTrue(job.snapshot()["result"]["save_verification"]["matched"])
+                        self.assertEqual(job.snapshot()["result"]["save_kind"], "fram" if fram_fixture else "sram")
                     while manager.active is not None and time.time() < deadline:
                         time.sleep(.02)
                     self.assertIsNone(manager.active)
