@@ -38,6 +38,7 @@
 <button id="probe" class="btn secondary" data-i18n="detect">Detect cartridge</button>
 <div id="game-info" class="game-info"><p class="muted" data-i18n="not_detected">No cartridge examined yet.</p></div>
 <h3 class="result-heading" data-i18n="rom_result_title">ROM read result</h3><div class="rom-result-area"><p id="rom-result-empty" class="muted small" data-i18n="rom_result_empty">No ROM read for this cartridge yet.</p><div id="slot-read-result" class="game-info slot-read-result" hidden></div></div>
+<div id="slot-save-result" class="game-info slot-read-result" hidden></div>
 
 </div>
 <div class="panel read-options-panel"><h2 data-i18n="read_options">Read options</h2>
@@ -63,6 +64,7 @@
   </div>
 </div>
 </div><button id="read" class="btn primary" data-i18n="start_read">Read ROM</button>
+<div id="save-controls" hidden><button id="read-save" type="button" class="btn secondary" data-i18n="start_read_save" disabled>Read Save</button><p id="save-hint" class="muted small" role="status"></p></div>
 <p id="read-busy-hint" class="muted small" role="status" hidden></p>
 </div></div>
 </section>
