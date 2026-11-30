@@ -75,6 +75,8 @@ slot.detection = {state: "detected", core_id: "md",
     read_voltage_mv: 5000, voltage_status: "manual_required"}};
 let node = card();
 assert(allText(node).includes("SNAKE RATTLE N ROLL"));
+ctx.renderSlots();
+assert.strictEqual(elements["slot-list"].children[0], node, "unchanged slot card retains its DOM");
 assert(!allText(node).includes("SMS-0007"));
 assert(!allText(node).includes("unknown"));
 assert(allText(node).includes("aktuell 3,3 V"));

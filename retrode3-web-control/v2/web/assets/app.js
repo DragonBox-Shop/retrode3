@@ -28,7 +28,11 @@
   }
   var $ = function (id) { return document.getElementById(id); };
   function t(key) { return messages[key] || key; }
-  function text(el, value) { el.textContent = value === null || value === undefined ? "" : String(value); }
+  function text(el, value) {
+    var next = value === null || value === undefined ? "" : String(value);
+    // Assigning even identical textContent replaces the selected text node.
+    if (el.textContent !== next) el.textContent = next;
+  }
   function button(label, handler) {
     var el = document.createElement("button");
     el.type = "button"; text(el, label); el.addEventListener("click", handler); return el;
@@ -290,19 +294,23 @@
       renderProbe(cached.data, false);
     } else {
       var box = $("game-info");
-      box.innerHTML = "";
-      var empty = document.createElement("p");
-      empty.className = "muted";
-      text(empty, detected && ["pending", "detecting"].indexOf(detected.state) !== -1 ?
-        t("detecting_automatically") : t("not_detected"));
-      box.appendChild(empty);
+      var message = detected && ["pending", "detecting"].indexOf(detected.state) !== -1 ?
+        t("detecting_automatically") : t("not_detected");
+      var key = JSON.stringify(["empty", selectedReader, message]);
+      if (box.retR3RenderKey !== key) {
+        box.innerHTML = "";
+        var empty = document.createElement("p");
+        empty.className = "muted";
+        text(empty, message);
+        box.appendChild(empty);
+        box.retR3RenderKey = key;
+      }
     }
     renderGenericOptions();
     renderReadResult();
   }
   function renderReadResult() {
     var box = $("slot-read-result");
-    box.innerHTML = "";
     var slot = slotData && slotData.slots.filter(function (s) { return s.id === selectedSlotId(); })[0];
     var result = slot && slot.status === "occupied" && slot.read_result;
     var running = busyJob();
@@ -314,12 +322,15 @@
       text(placeholder, running && running.command === "read_rom" && jobSlot(running) === selectedSlotId() ?
         t("read_busy") : t("rom_result_empty"));
     }
-    if (box.hidden) return;
+    if (box.hidden) {
+      if (box.retR3RenderKey !== "") {
+        box.innerHTML = "";
+        box.retR3RenderKey = "";
+      }
+      return;
+    }
     var verification = result.verification || {};
-    var heading = document.createElement("strong");
-    heading.className = verification.status === "mismatch" ? "read-result-warning" : "read-result-ok";
-    text(heading, t(verification.status === "mismatch" ? "read_complete_mismatch" : "read_complete"));
-    box.appendChild(heading);
+    var headingText = t(verification.status === "mismatch" ? "read_complete_mismatch" : "read_complete");
     var fields = [["detected_title", result.title], ["filename", result.filename],
       ["detected_size", result.size_bytes == null ? null : humanSize(result.size_bytes)],
       ["read_crc32", result.crc32], ["read_verification", verification.status ? t("verification_" + verification.status) : t("verification_not_checked")],
@@ -330,12 +341,25 @@
       fields.push(["read_configuration", Object.keys(result.read_configuration).map(function (key) {
         return key + ": " + result.read_configuration[key];
       }).join(" · ")]);
+    fields = fields.filter(function (pair) {
+      return pair[1] != null && pair[1] !== "";
+    }).map(function (pair) { return [t(pair[0]), String(pair[1])]; });
+    // Preserve the actual text nodes on identical poll responses. Do not
+    // freeze updates during selection: a new result or removal must render.
+    var key = JSON.stringify([selectedSlotId(), selectedReader, headingText,
+      verification.status === "mismatch", fields]);
+    if (box.retR3RenderKey === key) return;
+    box.innerHTML = "";
+    var heading = document.createElement("strong");
+    heading.className = verification.status === "mismatch" ? "read-result-warning" : "read-result-ok";
+    text(heading, headingText);
+    box.appendChild(heading);
     fields.forEach(function (pair) {
-      if (pair[1] == null || pair[1] === "") return;
       var row = document.createElement("div"), left = document.createElement("span"), right = document.createElement("strong");
-      row.className = "keyval"; text(left, t(pair[0])); text(right, pair[1]);
+      row.className = "keyval"; text(left, pair[0]); text(right, pair[1]);
       row.appendChild(left); row.appendChild(right); box.appendChild(row);
     });
+    box.retR3RenderKey = key;
   }
   function voltageLabel(millivolts) {
     if (typeof millivolts !== "number" || !isFinite(millivolts) ||
@@ -400,6 +424,22 @@
   function renderSlots() {
     if (!slotData) return;
     var list = $("slot-list");
+    // Only the state used by card rendering belongs in this key, not job
+    // progress or unrelated API metadata. Retain the native DOM on idle polls.
+    var operation = busyJob();
+    var key = JSON.stringify([locale, selectedReader, hardwareBusy(),
+      operation && [operation.command, jobSlot(operation)],
+      slotData.slots.map(function (slot) {
+        var identified = slotIdentification(slot);
+        return [slot.id, slot.name, slot.status, (slot.detection || {}).state,
+          identified && [identified.reader.id, identified.reader.name, identified.result.title],
+          manualVoltageNotice(slot, identified), manualReaderBySlot[slot.id],
+          readers().filter(function (reader) { return reader.slot === slot.id; })
+            .map(function (reader) { return [reader.id, reader.name]; }),
+          disabledSlotCores(slot).map(function (core) { return core.name; }),
+          slot.read_result && [slot.read_result.system, (slot.read_result.verification || {}).status]];
+      })]);
+    if (list.retR3RenderKey === key && list.children.length === slotData.slots.length) return;
     var scrollPositions = {};
     Array.prototype.forEach.call(list.children, function (card) {
       if (card.retR3Slot) scrollPositions[card.retR3Slot] = card.scrollTop;
@@ -560,6 +600,7 @@
       list.appendChild(card);
       if (scrollPositions[slot.id]) card.scrollTop = scrollPositions[slot.id];
     });
+    list.retR3RenderKey = key;
   }
   function refreshSlots() {
     if (typeof updateState !== "undefined" && (updatePending || updateInProgress(updateState))) return Promise.resolve();
@@ -711,17 +752,21 @@
   }
   function renderProbe(data, updateFilename) {
     var box = $("game-info");
-    while (box.firstChild) box.removeChild(box.firstChild);
     var fields = [
-      ["detected_title", data.title || t("unknown")],
-      ["detected_mapping", data.mapping || t("unknown")],
-      ["detected_size", humanSize(data.size_bytes)]
+      [t("detected_title"), data.title || t("unknown")],
+      [t("detected_mapping"), data.mapping || t("unknown")],
+      [t("detected_size"), humanSize(data.size_bytes)]
     ];
-    fields.forEach(function (pair) {
-      var row = document.createElement("div"), left = document.createElement("span"), right = document.createElement("strong");
-      row.className = "keyval"; text(left, t(pair[0])); text(right, pair[1]);
-      row.appendChild(left); row.appendChild(right); box.appendChild(row);
-    });
+    var key = JSON.stringify(["probe", selectedReader, fields]);
+    if (box.retR3RenderKey !== key) {
+      while (box.firstChild) box.removeChild(box.firstChild);
+      fields.forEach(function (pair) {
+        var row = document.createElement("div"), left = document.createElement("span"), right = document.createElement("strong");
+        row.className = "keyval"; text(left, pair[0]); text(right, pair[1]);
+        row.appendChild(left); row.appendChild(right); box.appendChild(row);
+      });
+      box.retR3RenderKey = key;
+    }
     if (updateFilename !== false && data.title) $("filename").value = data.title;
     renderGenericOptions();
   }

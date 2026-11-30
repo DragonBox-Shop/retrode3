@@ -73,6 +73,7 @@ node retrode3-web-control/v2/tests/test_frontend_flash_writer.js
 node retrode3-web-control/v2/tests/test_frontend_filename.js
 node retrode3-web-control/v2/tests/test_frontend_slot_card.js
 node retrode3-web-control/v2/tests/test_frontend_slot_poll.js
+node retrode3-web-control/v2/tests/test_frontend_stable_text.js
 node retrode3-web-control/v2/tests/test_frontend_wifi_activity.js
 node retrode3-web-control/v2/tests/test_frontend_developer_feedback.js
 node retrode3-web-control/v2/tests/test_frontend_update.js
