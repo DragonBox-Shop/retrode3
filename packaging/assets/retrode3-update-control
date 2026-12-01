@@ -9,9 +9,11 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 RUNTIME = Path("/run/retrode3-update")
 BUS = Path("/run/lock/retrode3/bus.lock")
+REBOOT_REQUIRED = Path("/run/retrode3-kernel-reboot-required")
 SOURCE = Path("/etc/apt/sources.list.d/retrode3.list")
 KEY = Path("/usr/share/keyrings/retrode3-archive-keyring.gpg")
 WEB = "/etc/init.d/retrode3-web-v2"
@@ -171,10 +173,37 @@ def sync_clock(log):
         log.flush()
 
 
+def require_reboot():
+    try:
+        marker = REBOOT_REQUIRED.lstat()
+    except FileNotFoundError:
+        raise ValueError("No kernel restart is required") from None
+    if not stat.S_ISREG(marker.st_mode) or marker.st_uid != 0:
+        raise ValueError("Invalid kernel restart marker")
+
+
+def reboot_worker():
+    # Keep both locks held until shutdown takes the process down.
+    require_reboot()
+    if capture(["/usr/bin/dpkg", "--audit"]).strip():
+        raise ValueError("Package database needs repair before restarting")
+    result = subprocess.run(["/sbin/shutdown", "-r", "now"],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, timeout=30)
+    if result.returncode:
+        raise ValueError("Restart command failed")
+    # shutdown may return before init stops the system. Keep jobs blocked.
+    time.sleep(90)
+    raise ValueError("System did not restart; check the device")
+
+
 def worker(action, lock_fd, bus_fd):
     stopped = False
     plan = []
     try:
+        if action == "reboot":
+            reboot_worker()
+            return
         base = apt_base()
         fd = os.open(LOG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "wb") as log:
@@ -243,6 +272,8 @@ def start(action):
         except BlockingIOError:
             raise ValueError("An update operation is already running") from None
         plan = state()
+        if action == "reboot":
+            require_reboot()
         if action == "install" and (plan["phase"] != "available" or not plan["packages"]):
             raise ValueError("Check for available updates first")
         # Even refreshing APT lists uses RAM; do not compete with a dump.
@@ -253,7 +284,8 @@ def start(action):
             fcntl.flock(bus_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ValueError("Cartridge hardware busy; try again when idle") from None
-        data = save("checking" if action == "check" else "downloading",
+        data = save("checking" if action == "check" else
+                    "rebooting" if action == "reboot" else "downloading",
                     plan["packages"] if action == "install" else [])
         fds = (lock_fd,) if bus_fd < 0 else (lock_fd, bus_fd)
         try:
@@ -273,7 +305,7 @@ def start(action):
 def main():
     if os.geteuid() != 0:
         raise ValueError("Root required")
-    if len(sys.argv) == 5 and sys.argv[1] == "--worker" and sys.argv[2] in ("check", "install"):
+    if len(sys.argv) == 5 and sys.argv[1] == "--worker" and sys.argv[2] in ("check", "install", "reboot"):
         worker(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]))
         return
     if len(sys.argv) != 1:
@@ -282,8 +314,8 @@ def main():
     if len(raw) > 256:
         raise ValueError("Invalid update request")
     data = json.loads(raw)
-    if not isinstance(data, dict) or set(data) != {"action"} or data["action"] not in ("check", "install"):
-        raise ValueError("Only check or install is supported")
+    if not isinstance(data, dict) or set(data) != {"action"} or data["action"] not in ("check", "install", "reboot"):
+        raise ValueError("Only check, install or reboot is supported")
     print(json.dumps(start(data["action"])))
 
 

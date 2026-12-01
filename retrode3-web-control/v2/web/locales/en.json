@@ -309,5 +309,9 @@
   "save_restore_changed": "Cartridge or selection changed. Select the target again.",
   "save_restore_confirm": "Replace the cartridge save? The current save will be backed up first.",
   "save_restore_complete": "Save restored and verified",
-  "save_restore_backup": "Original backup"
+  "save_restore_backup": "Original backup",
+  "save_restore_unavailable": "Save restoration is not available in the installed core/runtime. Check for software updates and reload.",
+  "update_reboot": "Restart Retrode3",
+  "update_reboot_confirm": "Restart Retrode3 now? USB and network connections will briefly disconnect.",
+  "update_rebooting": "Restarting Retrode3. Waiting for the device to return."
 }

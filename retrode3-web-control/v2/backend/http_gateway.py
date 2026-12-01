@@ -247,9 +247,11 @@ class Handler(service.Handler):
         self._json(200, body)
 
     def _update(self, data):
-        if not isinstance(data, dict) or set(data) != {"action"} or data["action"] not in ("check", "install"):
-            raise error(400, "invalid_update", "Only check or install is supported")
+        if not isinstance(data, dict) or set(data) != {"action"} or data["action"] not in ("check", "install", "reboot"):
+            raise error(400, "invalid_update", "Only check, install or reboot is supported")
         with service.MANAGER.lock:
+            if data["action"] == "reboot" and not service.update_status().get("reboot_required"):
+                raise error(409, "restart_not_required", "No kernel restart is required")
             if service.MANAGER.active is not None or not service.MANAGER.bus_lock.acquire(False):
                 raise error(409, "busy", "Cartridge hardware busy")
             try:

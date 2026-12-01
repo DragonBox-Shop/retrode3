@@ -186,7 +186,7 @@
   }
   function hardwareBusy() {
     return resuming || Boolean(activeJob || (slotData && slotData.busy_job)) ||
-      (typeof updateState !== "undefined" && updateState && ["checking", "downloading", "installing", "restarting"].indexOf(updateState.phase) !== -1);
+      (typeof updateState !== "undefined" && updateState && ["checking", "downloading", "installing", "restarting", "rebooting"].indexOf(updateState.phase) !== -1);
   }
   function isWriterJob(job) {
     return !!job && ["probe_flash", "write_flash", "verify_flash", "flash_operation"].indexOf(job.command) !== -1;
@@ -247,7 +247,11 @@
         hardwareBusy() || readerOptionsLoading || !genericSchema() || !genericWidget || !genericWidget.allowed();
       if ($("save-restore-controls")) {
         var restoreSupported = direct && commands.indexOf("write_save") !== -1;
-        $("save-restore-controls").hidden = !restoreSupported;
+        // Keep the control visible for ordinary SRAM even if an old runtime
+        // lacks the restore capability; never silently hide a mixed package set.
+        $("save-restore-controls").hidden = !direct || !supportsSave ||
+          (!restoreSupported && !(save && save.read_supported === true && save.kind !== "fram"));
+        if (!restoreSupported) text($("save-restore-status"), t("save_restore_unavailable"));
         var restoreFile = $("save-restore-file");
         var chosen = restoreFile.files && restoreFile.files[0];
         restoreFile.disabled = !restoreSupported || !save || save.write_supported !== true || hardwareBusy() || saveUploading;
@@ -1496,7 +1500,7 @@
     });
   }
   function updateInProgress(state) {
-    return !!state && ["checking", "downloading", "installing", "restarting"].indexOf(state.phase) !== -1;
+    return !!state && ["checking", "downloading", "installing", "restarting", "rebooting"].indexOf(state.phase) !== -1;
   }
   function renderUpdate(data) {
     updateState = data;
@@ -1517,6 +1521,10 @@
     var busy = updatePending || updateInProgress(data);
     $("update-check").disabled = busy || hardwareBusy();
     $("update-install").disabled = busy || data.phase !== "available" || hardwareBusy();
+    if ($("update-reboot")) {
+      $("update-reboot").hidden = !data.reboot_required;
+      $("update-reboot").disabled = !data.reboot_required || busy || hardwareBusy();
+    }
     renderReaderState();
     renderCores();
   }
@@ -1530,10 +1538,12 @@
     var serial = updateSerial;
     return api("/api/update").then(function (data) {
       if (serial !== updateSerial || updatePending) return;
-      var wasInstalling = updateInProgress(updateState) && updateState.phase !== "checking";
+      var wasRebooting = updateState && updateState.phase === "rebooting";
+      var wasInstalling = updateInProgress(updateState) && updateState.phase !== "checking" && !wasRebooting;
       renderUpdate(data);
       if (data.phase === "done") dismissToast();
-      if (wasInstalling && data.phase === "done") {
+      if ((wasInstalling && data.phase === "done") ||
+          (wasRebooting && data.phase === "idle" && !data.reboot_required)) {
         // Reload new frontend after its backend and assets were replaced.
         try { sessionStorage.setItem("retrode3-update-complete", "1"); } catch (_) {}
         window.location.reload();
@@ -1552,13 +1562,17 @@
   }
   function startUpdate(action) {
     if (updatePending || updateInProgress(updateState)) return;
-    if (hardwareBusy() || (action === "install" && !confirm(t("update_confirm")))) return;
+    if (hardwareBusy() || (action === "install" && !confirm(t("update_confirm"))) ||
+        (action === "reboot" && (!updateState || !updateState.reboot_required ||
+          !confirm(t("update_reboot_confirm"))))) return;
     updatePending = true;
     ++updateSerial;
     if (updateTimer !== null) { clearTimeout(updateTimer); updateTimer = null; }
     $("update-check").disabled = $("update-install").disabled = true;
+    if ($("update-reboot")) $("update-reboot").disabled = true;
     $("update-status").className = "muted small";
-    text($("update-status"), t(action === "check" ? "update_checking" : "update_downloading"));
+    text($("update-status"), t(action === "check" ? "update_checking" :
+      action === "reboot" ? "update_rebooting" : "update_downloading"));
     return api("/api/update", {action: action}).then(function (data) {
       updatePending = false;
       renderUpdate(data);
@@ -1567,7 +1581,8 @@
       if (err.transport) {
         // A lost response is not evidence that the update failed. Never
         // resubmit a mutation automatically; read the authoritative status.
-        renderUpdate({phase: action === "check" ? "checking" : "downloading",
+        renderUpdate({phase: action === "check" ? "checking" : action === "reboot" ? "rebooting" : "downloading",
+                      reboot_required: action === "reboot" || (updateState && updateState.reboot_required),
                       packages: updateState && updateState.packages || []});
         text($("update-status"), t("update_reconnecting"));
       } else {
@@ -1635,6 +1650,7 @@
     if ($("update-panel")) {
       $("update-check").addEventListener("click", function () { startUpdate("check"); });
       $("update-install").addEventListener("click", function () { startUpdate("install"); });
+      if ($("update-reboot")) $("update-reboot").addEventListener("click", function () { startUpdate("reboot"); });
     }
     $("toast-close").addEventListener("click", dismissToast);
     if ($("core-slot-filter")) $("core-slot-filter").addEventListener("change", function () {

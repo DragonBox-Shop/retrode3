@@ -69,7 +69,7 @@ def read_update_status():
             data = json.load(stream)
     except FileNotFoundError:
         return {'phase': 'idle', 'packages': [], 'message': ''}
-    if data['phase'] in ('checking', 'downloading', 'installing', 'restarting'):
+    if data['phase'] in ('checking', 'downloading', 'installing', 'restarting', 'rebooting'):
         try:
             with open(os.path.join(os.path.dirname(UPDATE_STATE), 'lock'), 'r') as lock:
                 try:
@@ -82,14 +82,14 @@ def read_update_status():
                     data = json.load(stream)
         except FileNotFoundError:
             pass
-        if data['phase'] in ('checking', 'downloading', 'installing', 'restarting'):
+        if data['phase'] in ('checking', 'downloading', 'installing', 'restarting', 'rebooting'):
             return {'phase': 'failed', 'packages': data['packages'],
                     'message': 'Update process interrupted; check package status before retrying.'}
     return data
 
 
 def update_busy():
-    return update_status()['phase'] in ('checking', 'downloading', 'installing', 'restarting')
+    return update_status()['phase'] in ('checking', 'downloading', 'installing', 'restarting', 'rebooting')
 
 
 class ApiError(Exception):

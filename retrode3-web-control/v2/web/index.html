@@ -7,7 +7,7 @@
 <title>Retrode3 Control</title>
 <link rel="stylesheet" href="assets/style.css">
 <script src="assets/selection-ui.js" defer></script>
-<script src="assets/app.js" defer></script>
+<script src="assets/app.js?v=save-restore-reboot-1" defer></script>
 </head>
 <body>
 <header class="topbar"><div class="brand"><span class="brand-icon">R3</span><div><strong>Retrode3</strong><small data-i18n="subtitle">Cartridge Control</small></div></div><div class="top-right"><span id="connection" class="pill" data-i18n="connecting">Connecting…</span><select id="locale" aria-label="Language"><option value="en">English</option><option value="de">Deutsch</option></select></div></header>
@@ -124,7 +124,8 @@
 <p id="update-status" role="status" class="muted small" data-i18n="update_idle">Check for available updates.</p>
 <div id="update-packages" class="muted small"></div>
 <div class="actions"><button id="update-check" type="button" class="btn secondary" data-i18n="update_check">Check for updates</button>
-<button id="update-install" type="button" class="btn primary" data-i18n="update_install" disabled>Install updates</button></div></div>
+<button id="update-install" type="button" class="btn primary" data-i18n="update_install" disabled>Install updates</button>
+<button id="update-reboot" type="button" class="btn primary" data-i18n="update_reboot" hidden disabled>Restart Retrode3</button></div></div>
 <div id="developer-panel" class="panel" hidden><details><summary data-i18n="developer_title">Advanced / developer settings</summary>
 <p id="developer-feedback" class="muted small" role="status"></p><p id="developer-locked" data-i18n="developer_locked">Connect directly via USB to set the developer password first.</p>
 <div id="developer-setup" hidden>

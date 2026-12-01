@@ -309,5 +309,9 @@
   "save_restore_changed": "Modul oder Auswahl geändert. Bitte Ziel erneut wählen.",
   "save_restore_confirm": "Spielstand auf dem Modul ersetzen? Der bisherige Spielstand wird vorher gesichert.",
   "save_restore_complete": "Spielstand wiederhergestellt und verifiziert",
-  "save_restore_backup": "Original-Sicherung"
+  "save_restore_backup": "Original-Sicherung",
+  "save_restore_unavailable": "Spielstand-Wiederherstellung ist im installierten Core bzw. Runtime-Paket nicht verfügbar. Auf Updates prüfen und Seite neu laden.",
+  "update_reboot": "Retrode3 neu starten",
+  "update_reboot_confirm": "Retrode3 jetzt neu starten? USB- und Netzwerkverbindungen werden kurz getrennt.",
+  "update_rebooting": "Retrode3 startet neu. Warte auf die Verbindung."
 }
