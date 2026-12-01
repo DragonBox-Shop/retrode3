@@ -29,7 +29,7 @@ MAX_ROM = 4 * 1024 * 1024
 CHUNK = 65536
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 FOLDER = re.compile(r"[A-Z0-9_-]{1,48}\Z")
-FILENAME = re.compile(r"[A-Za-z0-9_. -]{1,128}\Z")
+FILENAME = re.compile(r"[A-Za-z0-9_. ()\[\]-]{1,128}\Z")
 CSP = ("default-src 'self'; img-src 'self'; style-src 'self'; "
        "script-src 'self'; connect-src 'self'; base-uri 'none'; "
        "form-action 'self'; frame-ancestors 'none'")
@@ -116,10 +116,10 @@ def store_rom(root, folder, filename, length, stream):
     if not saving and not FOLDER.fullmatch(folder):
         raise error(400, "folder", "Invalid destination folder")
     if not FILENAME.fullmatch(filename) or filename.startswith("."):
-        raise error(400, "filename", "Invalid ROM filename")
+        raise error(400, "filename", "Invalid SRAM filename" if saving else "Invalid ROM filename")
     stem, ext = os.path.splitext(filename)
     if not stem.strip() or len(stem) > 120:
-        raise error(400, "filename", "Invalid ROM filename")
+        raise error(400, "filename", "Invalid SRAM filename" if saving else "Invalid ROM filename")
     if saving:
         if ext.lower() not in (".srm", ".sram") or not 1 <= length <= 1048576:
             raise error(400, "size", "SRAM upload must be .srm or .sram and at most 1 MiB")
@@ -155,7 +155,7 @@ def store_rom(root, folder, filename, length, stream):
             while remaining:
                 block = stream.read(min(CHUNK, remaining))
                 if not block:
-                    raise error(400, "upload", "Incomplete ROM upload")
+                    raise error(400, "upload", "Incomplete SRAM upload" if saving else "Incomplete ROM upload")
                 handle.write(block)
                 remaining -= len(block)
             handle.flush()

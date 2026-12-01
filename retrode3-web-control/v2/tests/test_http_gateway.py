@@ -104,6 +104,28 @@ class GatewayTests(unittest.TestCase):
             with self.assertRaises(service.ApiError):
                 gateway.store_rom(service.FILES_ROOT, folder, name, 3, io.BytesIO(b"abc"))
 
+    def test_upload_accepts_common_cartridge_filename_punctuation(self):
+        from urllib.parse import urlencode
+        h = self.session()
+        for folder, filename, data in (
+                ("Saves/MD", "Cave Story MD (1).srm", b"save"),
+                ("MD", "Game (Europe) [!].md", b"x" * 512),
+                ("MD", "Game (Europe) [Rev 1].md", b"x" * 512)):
+            if "!" in filename:
+                # The narrow filename allowlist still rejects other punctuation.
+                with self.assertRaises(service.ApiError):
+                    gateway.store_rom(service.FILES_ROOT, folder, filename, len(data), io.BytesIO(data))
+                continue
+            url = "/api/files/upload?" + urlencode({"folder": folder, "filename": filename})
+            status, _, body = self.request("POST", url, data, h)
+            self.assertEqual(status, 200, body)
+            self.assertEqual(json.loads(body)["path"], folder + "/" + filename)
+            self.assertEqual((Path(service.FILES_ROOT) / folder / filename).read_bytes(), data)
+        for filename in ("../game (1).srm", ".game.srm", "dir/game.srm",
+                         "dir\\\\game.srm", "game\n.srm"):
+            with self.assertRaises(service.ApiError):
+                gateway.store_rom(service.FILES_ROOT, "Saves/MD", filename, 4, io.BytesIO(b"save"))
+
     def test_invalid_paths_and_short_stream(self):
         root = service.FILES_ROOT
         os.symlink(self.root, Path(root) / "LINK")
