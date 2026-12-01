@@ -80,6 +80,11 @@ sie automatisch zu aktivieren. Keine Labor-Plugins als Release-Rezepte.
   Aktivierung: `/etc/retrode3/cores-enabled/<id>.so`.
 - Bus-Lock: `/run/lock/retrode3/bus.lock`; Bootsystem: **SysV init**
   (nicht systemd oder systemd-tmpfiles).
+- Hardwarejobs brauchen zusaetzlich zum flock den vom CLI gehaltenen
+  `/dev/retrode3-bus-session`-FD (Kernel-Quiet-Reservation). Die udev-Regel
+  setzt root:retrode3-reader 0660; Web-CLI braucht die Gruppenmitgliedschaft.
+  Kernel, CLI und udev-Paket gemeinsam aktualisieren, kein unsicherer
+  Fallback. [Aktueller Hardware-Handoff](https://github.com/DragonBox-Shop/retrode3-kernel/blob/develop/docs/RETRODE3-HARDWARE-HANDOFF.md).
 - Die Weboberflaeche nutzt nur das gemeinsame CLI und dynamisch gemeldete
   Core-Capabilities; keine systemspezifischen Reader oder Hardcoded-Mapper-
   Logik im Frontend. Ein Browser-Refresh darf keine Cartridge-Operation
@@ -89,6 +94,8 @@ sie automatisch zu aktivieren. Keine Labor-Plugins als Release-Rezepte.
   `retrode3-read`, `retrode3-dump`, `retrode3-info` nicht wiederbeleben.
 
 ## Aktueller technischer Stand: nicht in AGENTS.md einfrieren
+
+- [Aktueller Bus-/SRAM-/Hotplug-Handoff](https://github.com/DragonBox-Shop/retrode3-kernel/blob/develop/docs/RETRODE3-HARDWARE-HANDOFF.md) (Hardwarestand und naechste Tests im Kernel-Repo).
 
 - [Buildserver und Image-Bau](buildserver/README.md) und
   [Image-Release-Gates](buildserver/IMAGE-PIPELINE.md)
