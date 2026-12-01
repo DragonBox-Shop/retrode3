@@ -3,3 +3,6 @@
 # Do not invoke systemctl or legacy gadget.sh from udev.
 SUBSYSTEMS=="retrode3", KERNEL=="slot-*", ACTION=="add", GROUP="retrode3-reader", MODE="0660"
 SUBSYSTEMS=="retrode3", KERNEL=="slot-*", ACTION=="change", GROUP="retrode3-reader", MODE="0660"
+
+# Whole-job controller quiet reservation (no cartridge data exposed).
+SUBSYSTEM=="misc", KERNEL=="retrode3-bus-session", GROUP="retrode3-reader", MODE="0660"
