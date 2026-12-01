@@ -94,13 +94,14 @@ class GatewayTests(unittest.TestCase):
 
     def test_save_upload_and_no_overwrite(self):
         h = self.session()
-        url = "/api/files/upload?folder=Saves%2FMD&filename=game.srm"
+        url = "/api/files/upload?folder=Saves%2FMD%2FUploaded&filename=game.srm"
         for value, name in ((b"abc", "game.srm"), (b"def", "game-2.srm")):
             status, _, body = self.request("POST", url, value, h)
             self.assertEqual(status, 200, body)
-            self.assertEqual(json.loads(body)["path"], "Saves/MD/" + name)
-            self.assertEqual((Path(service.FILES_ROOT) / "Saves" / "MD" / name).read_bytes(), value)
-        for folder, name in (("Saves/../MD", "game.srm"), ("Saves/MD", "game.md")):
+            self.assertEqual(json.loads(body)["path"], "Saves/MD/Uploaded/" + name)
+            self.assertEqual((Path(service.FILES_ROOT) / "Saves" / "MD" / "Uploaded" / name).read_bytes(), value)
+        for folder, name in (("Saves/../MD", "game.srm"), ("Saves/MD/Uploaded", "game.md"),
+                             ("Saves/MD/BACKUP", "game.srm"), ("Saves/MD", "game.srm")):
             with self.assertRaises(service.ApiError):
                 gateway.store_rom(service.FILES_ROOT, folder, name, 3, io.BytesIO(b"abc"))
 
@@ -108,7 +109,7 @@ class GatewayTests(unittest.TestCase):
         from urllib.parse import urlencode
         h = self.session()
         for folder, filename, data in (
-                ("Saves/MD", "Cave Story MD (1).srm", b"save"),
+                ("Saves/MD/Uploaded", "Cave Story MD (1).srm", b"save"),
                 ("MD", "Game (Europe) [!].md", b"x" * 512),
                 ("MD", "Game (Europe) [Rev 1].md", b"x" * 512)):
             if "!" in filename:
@@ -124,7 +125,7 @@ class GatewayTests(unittest.TestCase):
         for filename in ("../game (1).srm", ".game.srm", "dir/game.srm",
                          "dir\\\\game.srm", "game\n.srm"):
             with self.assertRaises(service.ApiError):
-                gateway.store_rom(service.FILES_ROOT, "Saves/MD", filename, 4, io.BytesIO(b"save"))
+                gateway.store_rom(service.FILES_ROOT, "Saves/MD/Uploaded", filename, 4, io.BytesIO(b"save"))
 
     def test_invalid_paths_and_short_stream(self):
         root = service.FILES_ROOT

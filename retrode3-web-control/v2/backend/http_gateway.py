@@ -112,7 +112,9 @@ def allowed_host(value):
 
 def store_rom(root, folder, filename, length, stream):
     """Stream to a hidden file; atomically publish without replacing ROMs."""
-    saving = folder.startswith("Saves/") and bool(FOLDER.fullmatch(folder[6:]))
+    parts = folder.split("/")
+    saving = (len(parts) == 3 and parts[0] == "Saves" and
+              bool(FOLDER.fullmatch(parts[1])) and parts[2] == "Uploaded")
     if not saving and not FOLDER.fullmatch(folder):
         raise error(400, "folder", "Invalid destination folder")
     if not FILENAME.fullmatch(filename) or filename.startswith("."):
@@ -128,24 +130,18 @@ def store_rom(root, folder, filename, length, stream):
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     rootfd = os.open(root, flags)
     dirfd = None
-    savefd = None
+    parents = []
     temp = None
     try:
         parent = rootfd
-        leaf = folder
-        if saving:
+        for leaf in parts:
             try:
-                os.mkdir("Saves", mode=0o755, dir_fd=rootfd)
+                os.mkdir(leaf, mode=0o755, dir_fd=parent)
             except FileExistsError:
                 pass
-            savefd = os.open("Saves", flags, dir_fd=rootfd)
-            parent = savefd
-            leaf = folder[6:]
-        try:
-            os.mkdir(leaf, mode=0o755, dir_fd=parent)
-        except FileExistsError:
-            pass
-        dirfd = os.open(leaf, flags, dir_fd=parent)
+            parent = os.open(leaf, flags, dir_fd=parent)
+            parents.append(parent)
+        dirfd = parents[-1]
         tempname = ".upload-" + secrets.token_hex(16)
         fd = os.open(tempname, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                      0o600, dir_fd=dirfd)
@@ -175,9 +171,11 @@ def store_rom(root, folder, filename, length, stream):
                 if temp is not None:
                     os.unlink(temp, dir_fd=dirfd)
             finally:
-                os.close(dirfd)
-        if savefd is not None:
-            os.close(savefd)
+                for parent in reversed(parents):
+                    os.close(parent)
+        else:
+            for parent in reversed(parents):
+                os.close(parent)
         os.close(rootfd)
 
 

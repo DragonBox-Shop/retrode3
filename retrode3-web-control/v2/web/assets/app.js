@@ -985,7 +985,7 @@
     saveUploading = true;
     renderReaderState();
     text($("save-restore-status"), t("writer_uploading"));
-    var url = "/api/files/upload?folder=" + encodeURIComponent("Saves/" + reader.folder) +
+    var url = "/api/files/upload?folder=" + encodeURIComponent("Saves/" + reader.folder + "/Uploaded") +
       "&filename=" + encodeURIComponent(file.name);
     fetch(url, {method: "POST", credentials: "same-origin", cache: "no-store",
       headers: {"Content-Type": "application/octet-stream", "X-CSRF-Token": csrf}, body: file})

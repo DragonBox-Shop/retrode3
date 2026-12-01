@@ -721,8 +721,12 @@ class Job(object):
                     system_folder = safe_path(relative, must_exist=False)
                     if not os.path.exists(system_folder):
                         os.mkdir(system_folder)
-                    stem = self.label + "-before-restore" if self.action == "write_save" else self.label
-                    self.output = next_dump_path(relative, stem, extension,
+                    if self.action == "write_save":
+                        relative += "/BACKUP"
+                        backup_folder = safe_path(relative, must_exist=False)
+                        if not os.path.exists(backup_folder):
+                            os.mkdir(backup_folder)
+                    self.output = next_dump_path(relative, self.label, extension,
                                                  self.preferred_stem)
                 argv = [CLI_BIN, "--protocol", "ndjson-v1", "--interactive"]
                 process = subprocess.Popen(argv, stdin=subprocess.PIPE,
@@ -1037,7 +1041,8 @@ class JobManager(object):
             # A Flash source must be a regular ROM in this *logical* system
             # directory, not a user-supplied /dev path or a different core's ROM.
             restoring = action == "write_save"
-            folder = ("Saves/" if restoring else "") + cap["folder"] + "/"
+            folder = ("Saves/" + cap["folder"] + "/Uploaded/" if restoring
+                      else cap["folder"] + "/")
             if not source.startswith(folder) or (restoring and
                     ("/" in source[len(folder):] or not source.lower().endswith((".srm", ".sram")))):
                 raise ApiError(400, "invalid_path", "Source belongs to a different system folder")

@@ -223,7 +223,7 @@ class BackendTests(unittest.TestCase):
     def test_restore_requires_confirmation_detected_geometry_and_save_folder(self):
         manager = MODULE.JobManager()
         payload = {"system": "md", "command": "write_save", "filename": "test",
-                   "source": "Saves/MD/game.srm", "confirmed": True,
+                   "source": "Saves/MD/Uploaded/game.srm", "confirmed": True,
                    "selection": {"version": 1, "mode": "auto", "schema_id": "test-v1"}}
         with self.assertRaises(MODULE.ApiError):
             manager.submit(payload, automatic=True)
@@ -238,8 +238,9 @@ class BackendTests(unittest.TestCase):
             MODULE.reader_capability = lambda core_id: {
                 "available": True, "folder": "MD", "slot": "md",
                 "capabilities": {"commands": ["write_save"]}}
-            for source in ("MD/game.md", "Saves/NES/game.srm", "Saves/MD/../game.srm",
-                           "Saves/MD/game.md", "/dev/slot-md"):
+            for source in ("MD/game.md", "Saves/NES/Uploaded/game.srm", "Saves/MD/Uploaded/../game.srm",
+                           "Saves/MD/game.srm", "Saves/MD/BACKUP/game.srm",
+                           "Saves/MD/Uploaded/game.md", "/dev/slot-md"):
                 with self.assertRaises(MODULE.ApiError):
                     manager.submit(dict(payload, source=source))
         finally:
@@ -467,7 +468,8 @@ for line in sys.stdin:
                             "selection": {"version": 1, "mode": "auto",
                                           "schema_id": system + "-v3-test"}})
                     if command == "write_save":
-                        relative = "Saves/MD/new.srm"
+                        os.mkdir(MODULE.safe_path("Saves/MD/Uploaded", must_exist=False))
+                        relative = "Saves/MD/Uploaded/new.srm"
                         with open(MODULE.safe_path(relative, must_exist=False), "wb") as handle:
                             handle.write(b"new save")
                         payload.update({"source": relative, "confirmed": True,
@@ -493,7 +495,7 @@ for line in sys.stdin:
                     if command == "write_save":
                         result = job.snapshot()["result"]
                         self.assertEqual(result["save_verification"]["method"], "source_compare")
-                        self.assertTrue(result["output"].endswith("-before-restore.srm"))
+                        self.assertTrue(result["output"].endswith("/Saves/MD/BACKUP/test-md.srm"))
                         with open(result["output"], "rb") as handle:
                             self.assertEqual(handle.read(), b"rom data")
                         with open(result["source"], "rb") as handle:
