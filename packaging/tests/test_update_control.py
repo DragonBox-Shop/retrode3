@@ -15,6 +15,32 @@ spec.loader.exec_module(update)
 
 
 class UpdateTests(unittest.TestCase):
+    def test_restart_requires_kernel_marker(self):
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(update, "REBOOT_REQUIRED", Path(folder) / "missing"):
+            with self.assertRaisesRegex(ValueError, "No kernel restart"):
+                update.require_reboot()
+
+    def test_restart_rejects_unfinished_package_transaction(self):
+        with patch.object(update, "require_reboot"), \
+             patch.object(update, "capture", return_value="unfinished package"), \
+             patch.object(update.subprocess, "run") as run:
+            with self.assertRaisesRegex(ValueError, "needs repair"):
+                update.reboot_worker()
+            run.assert_not_called()
+
+    def test_restart_uses_only_fixed_shutdown_command(self):
+        with patch.object(update, "require_reboot"), \
+             patch.object(update, "capture", return_value=""), \
+             patch.object(update.subprocess, "run",
+                          return_value=subprocess.CompletedProcess([], 0)) as run, \
+             patch.object(update.time, "sleep") as sleep:
+            with self.assertRaisesRegex(ValueError, "did not restart"):
+                update.reboot_worker()
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0], ["/sbin/shutdown", "-r", "now"])
+            sleep.assert_called_once_with(90)
+
     def test_clock_already_synchronized_skips_recovery(self):
         log = BytesIO()
         with patch.object(update.subprocess, "run",

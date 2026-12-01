@@ -118,6 +118,15 @@ class GatewayTests(unittest.TestCase):
         with self.assertRaises(service.ApiError):
             gateway.store_rom(root, "MD", "a.md", gateway.MAX_ROM + 2, io.BytesIO(b""))
 
+    def test_restart_requires_csrf_and_kernel_marker(self):
+        from unittest.mock import patch
+        payload = b'{"action":"reboot"}'
+        self.assertEqual(self.request("POST", "/api/update", payload)[0], 403)
+        h = self.session()
+        h["Content-Type"] = "application/json"
+        with patch.object(service, "update_status", return_value={"phase":"done"}):
+            self.assertEqual(self.request("POST", "/api/update", payload, h)[0], 409)
+
     def test_existing_api_remains_available(self):
         self.assertEqual(self.request("GET", "/api/health")[0], 200)
         h = self.session()

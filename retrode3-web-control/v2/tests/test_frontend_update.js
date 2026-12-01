@@ -34,6 +34,11 @@ assert.strictEqual(nodes["update-status"].className,"update-success");
 assert.strictEqual(nodes["update-status"].textContent,"update_done");
 ctx.renderUpdate({phase:"current",packages:[],reboot_required:true});
 assert(nodes["update-status"].textContent.includes("update_kernel_reboot"));
+assert(!nodes["update-reboot"].hidden && !nodes["update-reboot"].disabled);
+ctx.renderUpdate({phase:"rebooting",packages:[],reboot_required:true});
+assert(nodes["update-reboot"].disabled && nodes["update-check"].disabled);
+ctx.renderUpdate({phase:"idle",packages:[]});
+assert(nodes["update-reboot"].hidden && nodes["update-reboot"].disabled);
 async function reconnect(){
   ctx.renderUpdate({phase:"installing",packages:[]});
   ctx.api=()=>Promise.reject(Object.assign(new Error("offline"),{transport:true}));
@@ -45,6 +50,15 @@ async function reconnect(){
   assert(ctx.reloaded);
   assert(nodes["update-packages"].hidden);
   assert.strictEqual(nodes["update-status"].className,"update-success");
-  console.log("Update preview, success, and reconnect transitions passed");
+  ctx.reloaded=false;
+  ctx.renderUpdate({phase:"rebooting",packages:[],reboot_required:true});
+  ctx.api=()=>Promise.reject(Object.assign(new Error("offline"),{transport:true}));
+  await ctx.pollUpdate();
+  assert.strictEqual(ctx.updateState.phase,"rebooting");
+  ctx.api=()=>Promise.resolve({phase:"idle",packages:[]});
+  await ctx.pollUpdate();
+  assert(ctx.reloaded);
+  assert(nodes["update-reboot"].hidden);
+  console.log("Update preview, success, restart and reconnect transitions passed");
 }
 reconnect().catch(err=>{console.error(err);process.exitCode=1;});
